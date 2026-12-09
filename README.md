@@ -27,6 +27,7 @@ bodies are converted from [SMPL](https://smpl.is.tue.mpg.de). This repository gr
 - `nedo/config.py`, `nedo/__init__.py`, `infer.py`, `nedo/energy/physical.py`, `nedo/nn/__init__.py`,
   `nedo/warp_utils.py`: device guards (a CPU fallback instead of "requires a CUDA GPU", no pinned memory or CUDA sync
   on CPU, an SM-count fix).
+- `wasm/` (new): the WebAssembly runtime for browsers (C++ driver and network, JS API, prebuilt builds), and `NOTICE`.
 - `tools/check_cpu_parallel.py`, `tools/compare_rollouts.py` (new): a threading self-check and a rollout comparison
   against GPU output.
 
@@ -85,6 +86,14 @@ On older server CPUs, threading barely helps. Use `NEDO_CPU_THREADS=1` there.
 edges on both. The per-vertex drift from the GPU is 7 mm mean and 41 mm p99. Two CPU runs differ from each other by a
 similar amount (5.4 mm / 32 mm), so the drift comes from chaotic cloth dynamics, not from the port.
 `tools/compare_rollouts.py` reproduces the comparison.
+
+## Run in the browser (WebAssembly)
+
+[`wasm/`](wasm/README.md) has the same solver and network compiled to WebAssembly: no GPU, no server, SIMD and up to 8
+threads (one thread on pages without cross-origin isolation). It matches this CPU port within summation-order drift.
+Rumba runs at ~350 ms/step in Chromium with 8 threads. It ships prebuilt in `wasm/dist/` with a small JS API
+(`createRuntime` → `download` → `probe` → `run`). Use it as the no-WebGPU fallback for a browser NeDO project. See
+[wasm/README.md](wasm/README.md).
 
 ## Citation and credits
 
