@@ -10,7 +10,7 @@ tags:
   - nvidia-warp
 ---
 
-# NeDO on CPU: a 1:1 CPU port of Neural Deformable Optimizer
+# nedo-full-cpu: the full NeDO model, 1:1 on CPU (research use only)
 
 **No GPU needed.** The original NeDO cloth simulator, unchanged, on an ordinary CPU. Have a GPU? [TinyNeDO](https://github.com/wrong-nebula/tinyNeDO) runs a smaller retrained NeDO in real time on WebGPU.
 
@@ -49,7 +49,7 @@ Tested on Linux x86-64 with Python 3.12, `torch==2.14.1+cpu`, `warp-lang==1.18.0
 ```bash
 python -m venv nedo-venv && . nedo-venv/bin/activate
 python -m pip install -U huggingface_hub
-hf download darkaIO/nedo-cpu --local-dir nedo-cpu && cd nedo-cpu
+hf download darkaIO/nedo-full-cpu --local-dir nedo-full-cpu && cd nedo-full-cpu
 python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install warp-lang==1.18.0 pyvista imageio-ffmpeg -e .
 python tools/patch_warp_cpu_atomics.py   # once per Warp install: real CPU atomics for threaded kernels
