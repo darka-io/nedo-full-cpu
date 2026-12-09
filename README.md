@@ -1,15 +1,3 @@
----
-license: apache-2.0
-library_name: pytorch
-pipeline_tag: other
-tags:
-  - physics-simulation
-  - cloth-simulation
-  - learned-optimizer
-  - cpu
-  - nvidia-warp
----
-
 # nedo-full-cpu: the full NeDO model, 1:1 on CPU (research use only)
 
 **No GPU needed.** The original NeDO cloth simulator, unchanged, on an ordinary CPU. Have a GPU? [TinyNeDO](https://github.com/wrong-nebula/tinyNeDO) runs a smaller retrained NeDO in real time on WebGPU.
@@ -20,7 +8,7 @@ the same as upstream. Only the device-specific parts were replaced. It is not af
 authors. Everything below the "Upstream README" line is the original README. The upstream instructions for CUDA
 still apply.
 
-**Weights included.** `checkpoints/2026-12-05.pt` and `checkpoints/2026-12-08.pt` are the upstream NeDO checkpoints
+**Weights on Hugging Face** ([darkaIO/nedo-full-cpu](https://huggingface.co/darkaIO/nedo-full-cpu); this GitHub repo holds the code only). `checkpoints/2026-12-05.pt` and `checkpoints/2026-12-08.pt` are the upstream NeDO checkpoints
 (zhojyu/nedo@5f9e94f), redistributed unchanged. The code is Apache-2.0; the weights are not: they are for non-commercial research use only. **The NeDO authors state that these
 weights, and the upstream example data, "should be treated as non-commercial / research-only"**
 ([zhojyu/nedo#3](https://github.com/zhojyu/nedo/issues/3)): the training motions come from
@@ -47,9 +35,10 @@ bodies are converted from [SMPL](https://smpl.is.tue.mpg.de). This repository gr
 Tested on Linux x86-64 with Python 3.12, `torch==2.14.1+cpu`, `warp-lang==1.18.0` and numpy 2. No GPU needed.
 
 ```bash
-python -m venv nedo-venv && . nedo-venv/bin/activate
+git clone https://github.com/darka-io/nedo-full-cpu && cd nedo-full-cpu
+python -m venv .venv && . .venv/bin/activate
 python -m pip install -U huggingface_hub
-hf download darkaIO/nedo-full-cpu --local-dir nedo-full-cpu && cd nedo-full-cpu
+hf download darkaIO/nedo-full-cpu checkpoints/2026-12-08.pt --local-dir .   # weights live on Hugging Face (research use only)
 python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install warp-lang==1.18.0 pyvista imageio-ffmpeg -e .
 python tools/patch_warp_cpu_atomics.py   # once per Warp install: real CPU atomics for threaded kernels
