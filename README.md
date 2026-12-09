@@ -12,7 +12,7 @@ tags:
 
 # NeDO on CPU: a 1:1 CPU port of Neural Deformable Optimizer
 
-**No GPU needed.** The original NeDO cloth simulator, unchanged, on an ordinary CPU.
+**No GPU needed.** The original NeDO cloth simulator, unchanged, on an ordinary CPU. Have a GPU? [TinyNeDO](https://github.com/wrong-nebula/tinyNeDO) runs a smaller retrained NeDO in real time on WebGPU.
 
 This is an unofficial port of [NeDO](https://github.com/zhojyu/nedo) (upstream commit `5f9e94f`) that runs the
 **unchanged** upstream models and solver on a CPU with no GPU. The network weights, energies and solver steps are
