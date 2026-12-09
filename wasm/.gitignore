@@ -3,3 +3,4 @@ gen/
 build/
 out/
 src/kernels_gen.h
+dist/nedo-weights-*.bin

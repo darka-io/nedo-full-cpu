@@ -33,7 +33,7 @@ with a Mozilla build.
 | `nedo-worker.js` | 5,586 | module Worker that owns the WASM |
 | `nedo-core.js`, `nedo-core.wasm` | 26,998 + 298,724 | SIMD + pthreads build |
 | `nedo-core-st.js`, `nedo-core-st.wasm` | 13,438 + 289,807 | single-thread build |
-| `nedo-weights-2026-12-08.bin` | 456,088 | `checkpoints/2026-12-08.pt` as float32 (research use only, see below) |
+| `nedo-weights-2026-12-08.bin` | 456,088 | `checkpoints/2026-12-08.pt` as float32 (research use only, see below). Not in this GitHub repo: `hf download darkaIO/nedo-full-cpu wasm/dist/nedo-weights-2026-12-08.bin --local-dir .` |
 
 Serve the folder as it is: the module finds its siblings by its own URL.
 
