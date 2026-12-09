@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import math
+import os
 
 import torch
 import warp as wp
@@ -97,6 +98,10 @@ class Solver:
             self.dat = None
             self.max_log_scale = None
 
+    def _graphs_allowed(self) -> bool:
+        """CUDA Graph capture needs CUDA tensors, whatever the config says."""
+        return self.config.cuda_graph and not self.network.training and self.model.rest.is_cuda
+
     def clamp_log_scale(self, log_scale: torch.Tensor) -> torch.Tensor:
         return log_scale if self.max_log_scale is None else log_scale.clamp_max(self.max_log_scale)
 
@@ -106,7 +111,7 @@ class Solver:
         contacts = self.detector.detect(
             reference,
             self.config.query_radius,
-            capture=self.config.cuda_graph and not self.network.training,
+            capture=self._graphs_allowed(),
         )
         return ContactSnapshot(reference, contacts)
 
@@ -128,7 +133,8 @@ class Solver:
         return projected
 
     def inference_network(self):
-        if FusedOptimizer is None or not self.model.rest.is_cuda or not FusedOptimizer.supports(self.network):
+        fused_off = os.environ.get("NEDO_FUSED") == "0"  # fp32 PyTorch network on GPU, for CPU-parity baselines
+        if fused_off or FusedOptimizer is None or not self.model.rest.is_cuda or not FusedOptimizer.supports(self.network):
             return self.network
         version = (id(self.network), tuple(p._version for p in self.network.parameters()))
         if self._fused_cache is None or self._fused_cache[0] != version:
@@ -291,7 +297,7 @@ class Solver:
     @torch.no_grad()
     def step(self, state: State, control: Control, *, body_stiffness=None, cloth_stiffness=None,
              compute_energy=True):
-        if self.config.cuda_graph and not self.network.training:
+        if self._graphs_allowed():
             from .graph import ITER_INDEX
 
             self.inference_network()
@@ -380,7 +386,7 @@ class Solver:
                   compute_last_energy=False):
         if not controls:
             return {}
-        if len(controls) > 1 and self.config.cuda_graph and not self.network.training:
+        if len(controls) > 1 and self._graphs_allowed():
             self.inference_network()
             key = (body_stiffness, cloth_stiffness)
             graph = self.iteration_graph

@@ -2,12 +2,8 @@
 
 Same 64^3 wrapped grid, same cell size, same 18-range neighbour walk and candidate order, same
 AABB pre-test, adjacency rejection, exact distance and filter, so the pair lists (including which
-pairs survive a capped row) match the GPU. Rows write only their own slots, so a launch can be
-split across threads (see ``parallel_launch``).
+pairs survive a capped row) match the GPU up to float rounding. Rows write only their own slots.
 """
-
-import os
-from concurrent.futures import ThreadPoolExecutor
 
 import torch
 import warp as wp
@@ -15,30 +11,15 @@ import warp as wp
 wp.set_module_options({"enable_backward": False})
 
 GRID = 64
-THREADS = int(os.environ.get("NEDO_CPU_THREADS", os.cpu_count() or 1))
-_pool = ThreadPoolExecutor(max_workers=THREADS) if THREADS > 1 else None
 
 
-def parallel_launch(kernel, rows: int, inputs: list, *, min_chunk: int = 256):
-    """Launch ``kernel`` over ``rows`` in contiguous chunks on a thread pool.
+def parallel_launch(kernel, rows: int, inputs: list):
+    """Launch over ``rows`` (the kernel's last input is a row offset, kept for direct chunking).
 
-    The kernel's last input must be an int row offset. Warp releases the GIL while a CPU kernel
-    runs, so chunks run in parallel. Only for kernels where each row writes its own outputs:
-    Warp CPU atomics are not thread-safe.
+    Threading comes from nedo.cpu_parallel, which splits every large CPU launch.
     """
-    if rows <= 0:
-        return
-    parts = max(1, min(THREADS, rows // min_chunk))
-    if parts == 1 or _pool is None:
+    if rows > 0:
         wp.launch(kernel, dim=rows, inputs=[*inputs, 0], device="cpu")
-        return
-    step = (rows + parts - 1) // parts
-    jobs = [
-        _pool.submit(wp.launch, kernel, dim=min(step, rows - s), inputs=[*inputs, s], device="cpu")
-        for s in range(0, rows, step)
-    ]
-    for job in jobs:
-        job.result()
 
 
 def build_grid(positions: torch.Tensor, primitives: torch.Tensor, radius: float, pair_margin: bool):
