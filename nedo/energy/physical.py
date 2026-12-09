@@ -88,7 +88,8 @@ class Energy:
         self.launcher = KernelLauncher()
         sm_count = wp.get_device(str(model.rest.device)).sm_count
         self.bins = max(len(model.rest), len(model.faces), len(model.bending_indices))
-        self.contact_launch_size = sm_count * 16 * 256
+        # Warp reports sm_count 0 on CPU; a zero launch size would silently skip cloth contact.
+        self.contact_launch_size = max(sm_count, 1) * 16 * 256
         self.has_cloth_elasticity = model.tets is None
 
         self._empty_grad_table = model.rest.new_empty((0, 0, 3))

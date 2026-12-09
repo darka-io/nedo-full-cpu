@@ -1,23 +1,34 @@
 from dataclasses import dataclass, replace
 
 import torch
-import triton
 
 from ..config import SolverConfig
 from ..state import ContactPairs
-from .hash_kernels import (
-    grid_centers_extent,
-    grid_keys_histogram,
-    pack,
-    pack_primitives,
-    query_contacts,
-    query_cross_edges,
-)
+from . import hash_cpu
+
+try:  # Triton is CUDA-only; the CPU path uses hash_cpu instead.
+    import triton
+    from .hash_kernels import (
+        grid_centers_extent,
+        grid_keys_histogram,
+        pack,
+        pack_primitives,
+        query_contacts,
+        query_cross_edges,
+    )
+except ImportError:
+    triton = None
+
+
+def _next_power_of_2(n: int) -> int:
+    return 1 << max(0, int(n) - 1).bit_length()
 
 _DEFAULT_ROW_CAPACITY = {"vt": 256, "ee": 512}
 
 
 def _build_grid(positions, primitives, radius, pair_margin):
+    if not positions.is_cuda:
+        return hash_cpu.build_grid(positions, primitives, radius, pair_margin)
     count = len(primitives)
     counts = primitives.new_zeros(64**3)
     extent = primitives.new_zeros(1)
@@ -41,6 +52,9 @@ def _query_bipartite_kind(positions, dst_prim, rows, radius, epsilon, *, is_vt, 
         return empty_i32, empty_i32
     k = dst_prim.shape[1]
     keys, cell, offsets, order = _build_grid(positions, dst_prim, radius, pair_margin=not is_vt)
+    if not positions.is_cuda:
+        return _query_bipartite_cpu(positions, dst_prim, rows, radius, epsilon, is_vt, src_edges,
+                                    keys, cell, offsets, order)
     verts = dst_prim.new_empty((k, n))
     coords = positions.new_empty((k * 3, n))
     pack_primitives[(triton.cdiv(n, 256),)](positions, dst_prim, order, verts, coords, n, k, 256)
@@ -62,7 +76,7 @@ def _query_bipartite_kind(positions, dst_prim, rows, radius, epsilon, *, is_vt, 
         max_count = int(counts.max())
         if max_count <= cap:
             break
-        cap = triton.next_power_of_2(max_count)
+        cap = _next_power_of_2(max_count)
     out_offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
     total = int(out_offsets[-1])
     if not total:
@@ -71,6 +85,23 @@ def _query_bipartite_kind(positions, dst_prim, rows, radius, epsilon, *, is_vt, 
     dst = torch.empty(total, dtype=torch.int32, device=device)
     pack[(triton.cdiv(rows, 4),)](counts, targets, out_offsets, src, dst, rows, cap, 4, 32, num_warps=4)
     return src, dst
+
+
+def _query_bipartite_cpu(positions, dst_prim, rows, radius, epsilon, is_vt, src_edges, keys, cell, offsets, order):
+    cap = 64
+    while True:
+        targets = torch.empty((rows, cap), dtype=torch.int32)
+        counts = torch.empty(rows, dtype=torch.int32)
+        if is_vt:
+            hash_cpu.query(positions, dst_prim, keys, cell, offsets, order, None, None,
+                           targets, counts, radius, epsilon, True)
+        else:
+            hash_cpu.query_cross(positions, src_edges, dst_prim, cell, offsets, order, targets, counts, radius, epsilon)
+        max_count = int(counts.max())
+        if max_count <= cap:
+            break
+        cap = _next_power_of_2(max_count)
+    return hash_cpu.pack(counts, targets, None, False)
 
 
 def query_bipartite(positions, src_count, src_edges, dst_faces, dst_edges, radius, epsilon):
@@ -159,7 +190,7 @@ class GridQuery:
         self.summary = None
         self.graph = None
 
-        if capture:
+        if capture and positions.is_cuda:
             stream = torch.cuda.Stream(device=device)
             stream.wait_stream(torch.cuda.current_stream(device))
             with torch.cuda.stream(stream):
@@ -176,6 +207,10 @@ class GridQuery:
             slot.counts.zero_()
             return
         keys, cell, offsets, order = _build_grid(self.positions, prim, self.radius, pair_margin=not slot.is_vt)
+        if not self.positions.is_cuda:
+            hash_cpu.query(self.positions, prim, keys, cell, offsets, order, slot.filters, slot.filter_offsets,
+                           slot.targets, slot.counts, self.radius, self.epsilon, slot.is_vt)
+            return
         vertices = prim.new_empty((prim.shape[1], n))
         coordinates = self.positions.new_empty((prim.shape[1] * 3, n))
         has_filter = slot.filter_offsets is not None
@@ -213,7 +248,9 @@ class GridQuery:
         return self.summary
 
     def _pack_slot(self, slot: _QuerySlot, size: int):
-        storage = slot.counts.new_empty((2, triton.next_power_of_2(max(size, 1))), dtype=torch.int32)
+        if not slot.counts.is_cuda:
+            return hash_cpu.pack(slot.kept, slot.targets, slot.offsets, not slot.is_vt)
+        storage = slot.counts.new_empty((2, _next_power_of_2(max(size, 1))), dtype=torch.int32)
         sources, targets = storage[:, :size].unbind()
         if size:
             pack[(triton.cdiv(len(slot.counts), 4),)](
@@ -232,7 +269,7 @@ class GridQuery:
 def _next_capacity(slot: _QuerySlot, observed_max: int) -> int:
     if slot.limit is not None or observed_max <= slot.capacity:
         return slot.capacity
-    return triton.next_power_of_2(observed_max)
+    return _next_power_of_2(observed_max)
 
 
 class Detector:

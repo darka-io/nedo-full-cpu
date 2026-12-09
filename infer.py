@@ -78,6 +78,8 @@ def load_plan_and_scene(path: Path, device: torch.device):
         physics=replace(config.physics, **(plan.get("physics") or {})),
         solver=replace(config.solver, **(plan.get("solver") or {})),
     )
+    if device.type != "cuda":  # CUDA Graph capture is GPU-only
+        config = replace(config, solver=replace(config.solver, cuda_graph=False))
     if "scene" in plan:
         scene = generated_scene(plan, path.parent, config.physics.dt, device)
     else:
@@ -127,8 +129,8 @@ class RolloutRecorder:
         self.inv_perm = inv_perm
         self.skin = skin
         save_shape = (len(skin[0]), 3) if skin is not None else cloth_shape
-        self.positions = torch.empty((max_frames, *save_shape), dtype=torch.float32, pin_memory=True)
-        self.bodies = torch.empty((max_frames, *body_shape), dtype=torch.float32, pin_memory=True)
+        self.positions = torch.empty((max_frames, *save_shape), dtype=torch.float32, pin_memory=torch.cuda.is_available())
+        self.bodies = torch.empty((max_frames, *body_shape), dtype=torch.float32, pin_memory=torch.cuda.is_available())
         self.saved_steps: list[int] = []
 
     def record(self, frame: int, cloth: torch.Tensor, body: torch.Tensor):
@@ -145,7 +147,8 @@ class RolloutRecorder:
         self.saved_steps.append(frame)
 
     def save(self, out: Path, *, faces, body_faces, components, face_components=None, dt, save_stride, result):
-        torch.cuda.synchronize()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
         count = len(self.saved_steps)
         payload = {
             "positions": self.positions[:count].numpy(),

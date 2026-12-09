@@ -7,7 +7,7 @@ import warp as wp
 from ..collision import BodyContactQuery, DAT, Detector, SurfaceDetector
 from ..config import SolverConfig
 from ..energy import Energy, StitchEnergy, TetEnergy, scalar_terms
-from ..nn.fused import FusedOptimizer
+from ..nn import FusedOptimizer
 from ..nn.network import MeshGraph
 from ..state import ContactPairs, ContactSnapshot, Control, History, State
 from ..warp_utils import KernelLauncher, warp_stream
@@ -128,7 +128,7 @@ class Solver:
         return projected
 
     def inference_network(self):
-        if not FusedOptimizer.supports(self.network):
+        if FusedOptimizer is None or not self.model.rest.is_cuda or not FusedOptimizer.supports(self.network):
             return self.network
         version = (id(self.network), tuple(p._version for p in self.network.parameters()))
         if self._fused_cache is None or self._fused_cache[0] != version:
