@@ -2,6 +2,8 @@
 
 **No GPU needed.** The original NeDO cloth simulator, unchanged, on an ordinary CPU. Have a GPU? [TinyNeDO](https://github.com/wrong-nebula/tinyNeDO) runs a smaller retrained NeDO in real time on WebGPU.
 
+**Try it in your browser: [darka.io/nedo](https://darka.io/nedo/).** Watch finished runs, or simulate one on your own CPU with the WebAssembly build in `wasm/`.
+
 This is an unofficial port of [NeDO](https://github.com/zhojyu/nedo) (upstream commit `5f9e94f`) that runs the
 **unchanged** upstream models and solver on a CPU with no GPU. The network weights, energies and solver steps are
 the same as upstream. Only the device-specific parts were replaced. It is not affiliated with or endorsed by the NeDO
