@@ -21,10 +21,11 @@ authors. Everything below the "Upstream README" line is the original README. The
 still apply.
 
 **Weights included.** `checkpoints/2026-12-05.pt` and `checkpoints/2026-12-08.pt` are the upstream NeDO checkpoints
-(zhojyu/nedo@5f9e94f), redistributed unchanged under the upstream Apache-2.0 licence. They were trained on data that
-includes the [SMPL](https://smpl.is.tue.mpg.de) body model (non-commercial licence) and
-[VTO-Dataset](https://github.com/isantesteban/vto-dataset) motions. Check those terms before any commercial use. This
-repository grants no rights beyond upstream's.
+(zhojyu/nedo@5f9e94f), redistributed unchanged under the upstream Apache-2.0 licence. **The NeDO authors state that these
+weights, and the upstream example data, "should be treated as non-commercial / research-only"**
+([zhojyu/nedo#3](https://github.com/zhojyu/nedo/issues/3)): the training motions come from
+[VTO-Dataset](https://github.com/isantesteban/vto-dataset), which uses AMASS (non-commercial research), and the example
+bodies are converted from [SMPL](https://smpl.is.tue.mpg.de). This repository grants no rights beyond upstream's.
 
 ## What changed (Apache-2.0 §4)
 
