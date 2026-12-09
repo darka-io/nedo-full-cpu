@@ -63,7 +63,7 @@ def enable(n_threads: int | None = None) -> int:
 
     if _state["pool"] is not None:
         return _state["threads"]
-    # more than ~16 threads loses to dispatch overhead (2x slower at 56 on a Xeon E5-2683 v3, 2026-12-09)
+    # more than ~16 threads loses to dispatch overhead (1.4x slower at 56 than 16 on a Xeon E5-2683 v3, 2026-12-09)
     n = int(n_threads or os.environ.get("NEDO_CPU_THREADS") or min(os.cpu_count() or 1, 16))
     header = Path(wp.__file__).parent / "native" / "builtin.h"
     if n <= 1 or ATOMICS_MARKER not in header.read_text():
