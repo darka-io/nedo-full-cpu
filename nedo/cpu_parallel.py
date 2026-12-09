@@ -6,7 +6,9 @@ Warp 1.18 runs a CPU launch as one serial loop over all rows. This module:
 3. wraps Warp's CPU ``invoke`` so a large launch is split into row ranges on a thread pool
    (ctypes releases the GIL during the call).
 
-NeDO kernels use no tiles; ``wp::shared_tile_storage`` is a per-module global, so tile kernels would race.
+Process-wide: every CPU launch is split, NeDO's or not. NeDO kernels use no tiles; ``wp::shared_tile_storage`` is a
+per-module global, so tile kernels from other code would race. Multi-dim launches are fine: each range calls the
+same ``_cpu_kernel_forward(dim, task_index)`` the serial loop uses.
 Correct only with real CPU atomics; ``enable`` refuses unless tools/patch_warp_cpu_atomics.py has been
 applied to the installed Warp. Kernels correct on the GPU (concurrent rows) are then correct here.
 Uses its own kernel cache directory so modules compiled without the range entry are never reused.
@@ -61,7 +63,8 @@ def enable(n_threads: int | None = None) -> int:
 
     if _state["pool"] is not None:
         return _state["threads"]
-    n = int(n_threads or os.environ.get("NEDO_CPU_THREADS") or os.cpu_count() or 1)
+    # more than ~16 threads loses to dispatch overhead (2x slower at 56 on a Xeon E5-2683 v3, 2026-12-09)
+    n = int(n_threads or os.environ.get("NEDO_CPU_THREADS") or min(os.cpu_count() or 1, 16))
     header = Path(wp.__file__).parent / "native" / "builtin.h"
     if n <= 1 or ATOMICS_MARKER not in header.read_text():
         if n > 1:
@@ -100,8 +103,10 @@ def enable(n_threads: int | None = None) -> int:
         args, _ = context._build_cpu_args_structs(kernel, hooks, params, False)
         bounds, packed = ctypes.byref(params[0]), ctypes.byref(args)
         step = (size + parts - 1) // parts
-        jobs = [pool.submit(run, bounds, packed, s, min(s + step, size)) for s in range(0, size, step)]
+        jobs = []
         try:
+            for s in range(0, size, step):
+                jobs.append(pool.submit(run, bounds, packed, s, min(s + step, size)))
             for job in jobs:
                 job.result()
         finally:  # never free ``args`` while a worker may still use it (e.g. on Ctrl-C)

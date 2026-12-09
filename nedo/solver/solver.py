@@ -145,24 +145,14 @@ class Solver:
         return self._fused_cache[1]
 
     def _cpu_network(self):
-        """CPU inference: NEDO_CPU_NET=fp32 (eager), compile (torch.compile, exact), bf16 (compile + bf16 autocast)."""
+        """CPU inference: NEDO_CPU_NET=fp32 (eager), compile (torch.compile, exact, default), bf16 (+ bf16 autocast)."""
         mode = os.environ.get("NEDO_CPU_NET", "compile")
-        if mode == "fp32" or "encode" in vars(self.network):
+        if mode == "fp32":
             return self.network
-        compiled = torch.compile(type(self.network).encode, dynamic=False)
-        network = self.network
-
-        def encode(features, graph):
-            if network.training or torch.is_grad_enabled():  # training/autograd: original eager fp32 path
-                return type(network).encode(network, features, graph)
-            if mode == "bf16":
-                with torch.autocast("cpu", dtype=torch.bfloat16):
-                    hidden, direction = compiled(network, features, graph)
-                return hidden.float(), direction.float()
-            return compiled(network, features, graph)
-
-        network.encode = encode  # instance attribute: inference only, training uses self.network directly
-        return network
+        cached = getattr(self, "_cpu_cache", None)
+        if cached is None or cached.net is not self.network or cached.mode != mode:
+            self._cpu_cache = cached = _CpuNetwork(self.network, mode)
+        return cached
 
     def predict(self, state: State, control: Control, *, inertial_out=None, target_out=None):
         dt = self.model.config.dt
@@ -495,3 +485,25 @@ class Solver:
             graph.state.previous_velocity.copy_(state.previous_velocity)
             graph.mark_resident(state)
         return scalar_terms(terms) if compute_energy else {}
+
+
+class _CpuNetwork:
+    """Inference view of a LearnedOptimizer whose encode runs compiled (optionally bf16). Leaves the module untouched."""
+
+    def __init__(self, net, mode: str):
+        self.net, self.mode = net, mode
+        self._encode = torch.compile(type(net).encode, dynamic=False)
+
+    def encode(self, features, graph):
+        if self.mode == "bf16":
+            with torch.autocast("cpu", dtype=torch.bfloat16):
+                hidden, direction = self._encode(self.net, features, graph)
+            return hidden.float(), direction.float()
+        return self._encode(self.net, features, graph)
+
+    def __getattr__(self, name):
+        return getattr(self.net, name)
+
+    def __call__(self, **inputs):
+        return type(self.net).forward(self, **inputs)
+
