@@ -1,3 +1,97 @@
+---
+license: apache-2.0
+library_name: pytorch
+pipeline_tag: other
+tags:
+  - physics-simulation
+  - cloth-simulation
+  - learned-optimizer
+  - cpu
+  - nvidia-warp
+---
+
+# NeDO on CPU: a 1:1 CPU port of Neural Deformable Optimizer
+
+This is an unofficial port of [NeDO](https://github.com/zhojyu/nedo) (upstream commit `5f9e94f`) that runs the
+**unchanged** upstream models and solver on a CPU with no GPU. The network weights, energies and solver steps are
+the same as upstream. Only the device-specific parts were replaced. It is not affiliated with or endorsed by the NeDO
+authors. Everything below the "Upstream README" line is the original README. The upstream instructions for CUDA
+still apply.
+
+**Weights are not included.** Download the pretrained checkpoints from the upstream repository (see below). They
+were trained on data that includes the [SMPL](https://smpl.is.tue.mpg.de) body model and
+[VTO-Dataset](https://github.com/isantesteban/vto-dataset) motions. Check those licences (SMPL is for
+non-commercial use) before you use the weights.
+
+## What changed (Apache-2.0 §4)
+
+- `nedo/collision/hash_cpu.py` (new): a Warp CPU twin of the Triton broad phase. `hash.py`, `collision/__init__.py`:
+  dispatch by device.
+- `nedo/cpu_parallel.py` (new): splits Warp CPU kernel launches across threads. Warp 1.18 runs CPU kernels serially.
+- `tools/patch_warp_cpu_atomics.py` (new): makes Warp's CPU atomics real atomics. It is required for threaded
+  launches and supports Warp 1.18.0 only.
+- `nedo/solver/solver.py`: CUDA-graph guard; CPU network modes (`torch.compile` by default, which is exact; bf16 is
+  opt-in).
+- `nedo/config.py`, `nedo/__init__.py`, `infer.py`, `nedo/energy/physical.py`, `nedo/nn/__init__.py`,
+  `nedo/warp_utils.py`: device guards (a CPU fallback instead of "requires a CUDA GPU", no pinned memory or CUDA sync
+  on CPU, an SM-count fix).
+- `tools/check_cpu_parallel.py`, `tools/compare_rollouts.py` (new): a threading self-check and a rollout comparison
+  against GPU output.
+- The weights were removed from `checkpoints/` (see above).
+
+## CPU quick start
+
+Tested on Linux x86-64 with Python 3.12, `torch==2.14.1+cpu`, `warp-lang==1.18.0` and numpy 2.
+
+```bash
+python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install warp-lang==1.18.0 -e .
+python tools/patch_warp_cpu_atomics.py          # once per Warp install, then clear the Warp kernel cache
+NEDO_DEVICE=cpu python tools/check_cpu_parallel.py
+
+# weights from upstream (pinned commit)
+mkdir -p checkpoints
+curl -L -o checkpoints/2026-12-08.pt https://github.com/zhojyu/nedo/raw/5f9e94f/checkpoints/2026-12-08.pt
+
+NEDO_DEVICE=cpu python infer.py --config examples/configs/rumba.yaml \
+    --weights checkpoints/2026-12-08.pt --output outputs/rumba
+```
+
+On a machine with no CUDA, the CPU path is chosen automatically. `NEDO_DEVICE=cpu` forces it on a GPU machine.
+Environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEDO_DEVICE` | auto | `cpu` forces the CPU path |
+| `NEDO_CPU_THREADS` | `min(cores, 16)` | threads for Warp CPU launches |
+| `NEDO_CPU_MIN_ROWS` | `2048` | minimum rows per thread before a launch is split |
+| `NEDO_CPU_NET` | `compile` | `compile` (exact, fastest exact mode), `fp32` (eager), `bf16` (faster, about 2x more drift) |
+
+## Results (measured 2026-12-09, stock checkpoint `2026-12-08.pt`)
+
+| Hardware | rumba (1452 steps) | two-layers (4040 steps) |
+|---|---|---|
+| RTX 4090 (upstream CUDA path, reference) | 3.5 ms/step (5.0 s) | 2.6 ms/step (10.45 s) |
+| Ryzen 7 7840HS, 8C/16T, idle | 158 ms/step | ~330 ms/step |
+| Ryzen 7 7840HS under other load | 205–228 ms/step (bf16: 153) | |
+| Xeon E5-2683 v3 (WSL) | ~875 ms/step serial, ~940 threaded | |
+
+On older server CPUs, threading barely helps. Use `NEDO_CPU_THREADS=1` there.
+
+**Accuracy against the GPU run:** the edge-stretch p99 is 1.14 on both, with zero body penetrations and zero bad
+edges on both. The per-vertex drift from the GPU is 7 mm mean and 41 mm p99. Two CPU runs differ from each other by a
+similar amount (5.4 mm / 32 mm), so the drift comes from chaotic cloth dynamics, not from the port.
+`tools/compare_rollouts.py` reproduces the comparison.
+
+## Citation and credits
+
+Please cite the NeDO paper (BibTeX below) and [NVIDIA Warp](https://github.com/NVIDIA/warp). Code licence:
+Apache-2.0, the same as upstream ([LICENSE](LICENSE)).
+
+---
+
+# Upstream README
+
 # Neural Deformable Optimizer
 
 Jingyu Zhou\*, Chenyang Zhou\*, Junjie Cao†, Miles Macklin, Anka He Chen†
