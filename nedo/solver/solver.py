@@ -134,13 +134,35 @@ class Solver:
 
     def inference_network(self):
         fused_off = os.environ.get("NEDO_FUSED") == "0"  # fp32 PyTorch network on GPU, for CPU-parity baselines
-        if fused_off or FusedOptimizer is None or not self.model.rest.is_cuda or not FusedOptimizer.supports(self.network):
+        if not self.model.rest.is_cuda:
+            return self._cpu_network()
+        if fused_off or FusedOptimizer is None or not FusedOptimizer.supports(self.network):
             return self.network
         version = (id(self.network), tuple(p._version for p in self.network.parameters()))
         if self._fused_cache is None or self._fused_cache[0] != version:
             self._fused_cache = (version, FusedOptimizer(self.network, self.graph, len(self.model.rest)))
             self.iteration_graph = None
         return self._fused_cache[1]
+
+    def _cpu_network(self):
+        """CPU inference: NEDO_CPU_NET=fp32 (eager), compile (torch.compile, exact), bf16 (compile + bf16 autocast)."""
+        mode = os.environ.get("NEDO_CPU_NET", "compile")
+        if mode == "fp32" or "encode" in vars(self.network):
+            return self.network
+        compiled = torch.compile(type(self.network).encode, dynamic=False)
+        network = self.network
+
+        def encode(features, graph):
+            if network.training or torch.is_grad_enabled():  # training/autograd: original eager fp32 path
+                return type(network).encode(network, features, graph)
+            if mode == "bf16":
+                with torch.autocast("cpu", dtype=torch.bfloat16):
+                    hidden, direction = compiled(network, features, graph)
+                return hidden.float(), direction.float()
+            return compiled(network, features, graph)
+
+        network.encode = encode  # instance attribute: inference only, training uses self.network directly
+        return network
 
     def predict(self, state: State, control: Control, *, inertial_out=None, target_out=None):
         dt = self.model.config.dt
