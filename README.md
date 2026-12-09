@@ -18,10 +18,11 @@ the same as upstream. Only the device-specific parts were replaced. It is not af
 authors. Everything below the "Upstream README" line is the original README. The upstream instructions for CUDA
 still apply.
 
-**Weights are not included.** Download the pretrained checkpoints from the upstream repository (see below). They
-were trained on data that includes the [SMPL](https://smpl.is.tue.mpg.de) body model and
-[VTO-Dataset](https://github.com/isantesteban/vto-dataset) motions. Check those licences (SMPL is for
-non-commercial use) before you use the weights.
+**Weights included.** `checkpoints/2026-12-05.pt` and `checkpoints/2026-12-08.pt` are the upstream NeDO checkpoints
+(zhojyu/nedo@5f9e94f), redistributed unchanged under the upstream Apache-2.0 licence. They were trained on data that
+includes the [SMPL](https://smpl.is.tue.mpg.de) body model (non-commercial licence) and
+[VTO-Dataset](https://github.com/isantesteban/vto-dataset) motions. Check those terms before any commercial use. This
+repository grants no rights beyond upstream's.
 
 ## What changed (Apache-2.0 §4)
 
@@ -37,25 +38,35 @@ non-commercial use) before you use the weights.
   on CPU, an SM-count fix).
 - `tools/check_cpu_parallel.py`, `tools/compare_rollouts.py` (new): a threading self-check and a rollout comparison
   against GPU output.
-- The weights were removed from `checkpoints/` (see above).
 
 ## CPU quick start
 
-Tested on Linux x86-64 with Python 3.12, `torch==2.14.1+cpu`, `warp-lang==1.18.0` and numpy 2.
+Tested on Linux x86-64 with Python 3.12, `torch==2.14.1+cpu`, `warp-lang==1.18.0` and numpy 2. No GPU needed.
 
 ```bash
+python -m venv nedo-venv && . nedo-venv/bin/activate
+python -m pip install -U huggingface_hub
+hf download darkaIO/nedo-cpu --local-dir nedo-cpu && cd nedo-cpu
 python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install warp-lang==1.18.0 -e .
-python tools/patch_warp_cpu_atomics.py          # once per Warp install, then clear the Warp kernel cache
-NEDO_DEVICE=cpu python tools/check_cpu_parallel.py
+python -m pip install warp-lang==1.18.0 pyvista imageio-ffmpeg -e .
+python tools/patch_warp_cpu_atomics.py   # once per Warp install: real CPU atomics for threaded kernels
 
-# weights from upstream (pinned commit)
-mkdir -p checkpoints
-curl -L -o checkpoints/2026-12-08.pt https://github.com/zhojyu/nedo/raw/5f9e94f/checkpoints/2026-12-08.pt
-
-NEDO_DEVICE=cpu python infer.py --config examples/configs/rumba.yaml \
-    --weights checkpoints/2026-12-08.pt --output outputs/rumba
+# First run: needs no extra downloads (the scene is generated in code)
+python infer.py --config examples/configs/sphere.yaml --weights checkpoints/2026-12-08.pt --output outputs/sphere
+python render.py outputs/sphere
 ```
+
+`sphere`, `beam-mass-ratio` and `beam-stiffness-ratio` need nothing else. The garment scenes (rumba, two-layers,
+basketball, ...) need the upstream example assets: download
+[nedo-examples.zip](https://www.dropbox.com/scl/fo/j3puihucujjhusfx2c032/AGu0QpQhrjpCZPbdRH5TAwk?rlkey=v2drpf47bvf4g9t86a9f67jxh&st=k2y2y1oq&dl=0)
+and unpack it **next to** this folder (`../nedo-examples/`), then:
+
+```bash
+python infer.py --config examples/configs/rumba.yaml --weights checkpoints/2026-12-08.pt --output outputs/rumba
+python render.py outputs/rumba
+```
+
+`NEDO_DEVICE=cpu python tools/check_cpu_parallel.py` checks that threaded CPU launches are patched correctly.
 
 On a machine with no CUDA, the CPU path is chosen automatically. `NEDO_DEVICE=cpu` forces it on a GPU machine.
 Environment variables:
